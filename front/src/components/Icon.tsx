@@ -52,6 +52,7 @@ const paths: Record<IconName, React.ReactNode> = {
     </>
   ),
 };
+
 export function Icon({
   name,
   size = 20,
@@ -78,6 +79,7 @@ export function Icon({
     </svg>
   );
 }
+
 export function Brand() {
   return (
     <div className="brand">

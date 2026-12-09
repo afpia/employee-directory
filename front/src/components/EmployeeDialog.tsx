@@ -1,79 +1,104 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { api, ApiError, errorMessage } from '../api';
+import { useEffect, useRef, useState, type FormEvent, type SyntheticEvent } from 'react';
+import { ApiError } from '../api';
+import { emptySubmission, getFailedSubmission } from '../forms';
+import { createEmployee } from '../services/employeesApi';
 import type { Employee, EmployeeInput } from '../types';
 import { Field } from './Field';
 import { Icon } from './Icon';
+
+interface EmployeeDialogProps {
+  departments: string[];
+  onClose: () => void;
+  onCreated: (employee: Employee) => void;
+  onSessionExpired: () => void;
+}
+
+const emptyEmployee: EmployeeInput = {
+  fullName: '',
+  position: '',
+  department: '',
+};
 
 export function EmployeeDialog({
   departments,
   onClose,
   onCreated,
-  onExpired,
-}: {
-  departments: string[];
-  onClose: () => void;
-  onCreated: (employee: Employee) => void;
-  onExpired: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [values, setValues] = useState<EmployeeInput>({
-    fullName: '',
-    position: '',
-    department: '',
-  });
-  const [fields, setFields] = useState<Record<string, string>>({});
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  onSessionExpired,
+}: EmployeeDialogProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  const [values, setValues] = useState(emptyEmployee);
+  const [submission, setSubmission] = useState(emptySubmission);
+
   useEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
+    const dialog = dialogRef.current;
+
+    dialog?.showModal();
+
+    return () => dialog?.close();
   }, []);
-  async function submit(event: FormEvent) {
+
+  function handleFieldChange(field: keyof EmployeeInput, value: string) {
+    setValues((current) => ({ ...current, [field]: value }));
+  }
+
+  function handleCancel(event: SyntheticEvent<HTMLDialogElement>) {
     event.preventDefault();
-    const nextFields: Record<string, string> = {};
-    for (const [key, value] of Object.entries(values))
-      if (!value.trim()) nextFields[key] = 'Обязательное поле.';
-    setFields(nextFields);
-    setError('');
-    if (Object.keys(nextFields).length) return;
-    setBusy(true);
-    try {
-      const { employee } = await api<{ employee: Employee }>('/employees', {
-        method: 'POST',
-        body: JSON.stringify(values),
-      });
-      onCreated(employee);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        onExpired();
-        return;
-      }
-      setError(errorMessage(err));
-      if (err instanceof ApiError) setFields(err.fields);
-    } finally {
-      setBusy(false);
+
+    if (!submission.isSubmitting) {
+      onClose();
     }
   }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    const fieldErrors: Record<string, string> = {};
+
+    for (const [field, value] of Object.entries(values)) {
+      if (!value.trim()) {
+        fieldErrors[field] = 'Обязательное поле.';
+      }
+    }
+
+    if (Object.keys(fieldErrors).length > 0) {
+      setSubmission({ ...emptySubmission, fieldErrors });
+      return;
+    }
+
+    setSubmission({ ...emptySubmission, isSubmitting: true });
+
+    try {
+      const employee = await createEmployee(values);
+
+      onCreated(employee);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        onSessionExpired();
+        return;
+      }
+
+      setSubmission(getFailedSubmission(error));
+    }
+  }
+
   return (
     <dialog
-      ref={dialog}
+      ref={dialogRef}
       className="employee-dialog"
       aria-labelledby="dialog-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!busy) onClose();
-      }}
+      onCancel={handleCancel}
     >
       <div className="dialog-heading">
         <div className="small-icon">
           <Icon name="people" />
         </div>
+
         <button
           className="icon-button"
           type="button"
           aria-label="Закрыть"
-          disabled={busy}
+          disabled={submission.isSubmitting}
           onClick={onClose}
         >
           <Icon name="close" />
@@ -81,7 +106,7 @@ export function EmployeeDialog({
       </div>
       <h2 id="dialog-title">Новый сотрудник</h2>
       <p className="muted dialog-description">Добавьте коллегу в общий справочник команды.</p>
-      <form onSubmit={submit}>
+      <form onSubmit={handleSubmit}>
         <Field
           id="fullName"
           label="ФИО"
@@ -89,22 +114,22 @@ export function EmployeeDialog({
           autoComplete="off"
           placeholder="Иванов Иван Иванович"
           value={values.fullName}
-          onChange={(e) => setValues({ ...values, fullName: e.target.value })}
+          onChange={(event) => handleFieldChange('fullName', event.target.value)}
           required
           maxLength={150}
-          error={fields.fullName}
-          disabled={busy}
+          error={submission.fieldErrors.fullName}
+          disabled={submission.isSubmitting}
         />
         <Field
           id="position"
           label="Должность"
           placeholder="Например, frontend-разработчик"
           value={values.position}
-          onChange={(e) => setValues({ ...values, position: e.target.value })}
+          onChange={(event) => handleFieldChange('position', event.target.value)}
           required
           maxLength={100}
-          error={fields.position}
-          disabled={busy}
+          error={submission.fieldErrors.position}
+          disabled={submission.isSubmitting}
         />
         <Field
           id="department"
@@ -112,29 +137,35 @@ export function EmployeeDialog({
           list="department-options"
           placeholder="Выберите или введите отдел"
           value={values.department}
-          onChange={(e) => setValues({ ...values, department: e.target.value })}
+          onChange={(event) => handleFieldChange('department', event.target.value)}
           required
           maxLength={100}
-          error={fields.department}
+          error={submission.fieldErrors.department}
           hint="Можно выбрать существующий отдел или создать новый."
-          disabled={busy}
+          disabled={submission.isSubmitting}
         />
         <datalist id="department-options">
           {departments.map((item) => (
             <option key={item} value={item} />
           ))}
         </datalist>
-        {error && (
+        {submission.errorMessage && (
           <p className="error-banner" role="alert">
-            {error}
+            {submission.errorMessage}
           </p>
         )}
         <div className="dialog-actions">
-          <button type="button" className="button secondary" onClick={onClose} disabled={busy}>
+          <button
+            type="button"
+            className="button secondary"
+            onClick={onClose}
+            disabled={submission.isSubmitting}
+          >
             Отмена
           </button>
-          <button className="button primary" disabled={busy}>
-            {busy ? 'Сохраняем…' : 'Добавить сотрудника'}
+
+          <button className="button primary" disabled={submission.isSubmitting}>
+            {submission.isSubmitting ? 'Сохраняем…' : 'Добавить сотрудника'}
           </button>
         </div>
       </form>

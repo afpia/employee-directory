@@ -1,153 +1,116 @@
 import { useState, type FormEvent } from 'react';
-import { api, ApiError, errorMessage } from '../api';
-import type { User } from '../types';
-import { Brand, Icon } from './Icon';
+import { emptySubmission, getFailedSubmission } from '../forms';
+import { authenticate } from '../services/authApi';
+import type { AuthMode, Credentials, User } from '../types';
+import { AuthStory } from './AuthStory';
 import { Field } from './Field';
+import { Icon } from './Icon';
 
-export function AuthPage({ onLogin, notice }: { onLogin: (user: User) => void; notice: string }) {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+interface AuthPageProps {
+  onLogin: (user: User) => void;
+  notice: string;
+}
+
+export function AuthPage({ onLogin, notice }: AuthPageProps) {
+  const [mode, setMode] = useState<AuthMode>('login');
+  const [credentials, setCredentials] = useState<Credentials>({ email: '', password: '' });
+  const [submission, setSubmission] = useState(emptySubmission);
   const [showPassword, setShowPassword] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [fields, setFields] = useState<Record<string, string>>({});
-  async function submit(event: FormEvent) {
+
+  const isRegistration = mode === 'register';
+  const submitLabel = isRegistration ? 'Создать аккаунт' : 'Войти в аккаунт';
+
+  function handleModeChange(nextMode: AuthMode) {
+    setMode(nextMode);
+    setSubmission(emptySubmission);
+  }
+
+  function handleFieldChange(field: keyof Credentials, value: string) {
+    setCredentials((current) => ({ ...current, [field]: value }));
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError('');
-    setFields({});
-    setBusy(true);
+    setSubmission({ ...emptySubmission, isSubmitting: true });
+
     try {
-      const { user } = await api<{ user: User }>(`/auth/${mode}`, {
-        method: 'POST',
-        body: JSON.stringify({ email, password }),
-      });
+      const user = await authenticate(mode, credentials);
+
       onLogin(user);
-    } catch (err) {
-      setError(errorMessage(err));
-      if (err instanceof ApiError) setFields(err.fields);
-    } finally {
-      setBusy(false);
+    } catch (error) {
+      setSubmission(getFailedSubmission(error));
     }
   }
+
   return (
     <main className="auth-layout">
-      <section className="auth-story">
-        <Brand />
-        <div className="story-copy">
-          <span className="eyebrow">ЛЮДИ, С КОТОРЫМИ ВЫ РАБОТАЕТЕ</span>
-          <h1>
-            Хорошая работа
-            <br />
-            начинается
-            <br />с команды<span>.</span>
-          </h1>
-          <p>
-            Все коллеги, должности и отделы —<br />в одном простом справочнике.
-          </p>
-          <div className="story-illustration" aria-hidden="true">
-            <div className="illustration-line">
-              <i className="mock-avatar purple">АК</i>
-              <div>
-                <b />
-                <span />
-              </div>
-              <em />
-            </div>
-            <div className="illustration-line">
-              <i className="mock-avatar peach">МД</i>
-              <div>
-                <b />
-                <span />
-              </div>
-              <em />
-            </div>
-            <div className="illustration-line">
-              <i className="mock-avatar green">ЕС</i>
-              <div>
-                <b />
-                <span />
-              </div>
-              <em />
-            </div>
-            <div className="illustration-check">
-              <Icon name="check" size={17} /> Все на своих местах
-            </div>
-          </div>
-        </div>
-        <p className="story-footer">Меньше поисков. Больше совместной работы.</p>
-      </section>
+      <AuthStory />
       <section className="auth-main" aria-label="Авторизация">
         <div className="auth-card">
           <div className="small-icon">
             <Icon name="people" size={25} />
           </div>
-          <h2>{mode === 'login' ? 'С возвращением' : 'Присоединяйтесь к команде'}</h2>
+
+          <h2>{!isRegistration ? 'С возвращением' : 'Присоединяйтесь к команде'}</h2>
           <p className="muted">
-            {mode === 'login'
+            {!isRegistration
               ? 'Войдите, чтобы открыть справочник сотрудников.'
               : 'Создайте аккаунт, чтобы начать работу.'}
           </p>
+
           <div className="auth-tabs" aria-label="Способ входа">
             <button
               type="button"
-              aria-pressed={mode === 'login'}
-              disabled={busy}
-              onClick={() => {
-                setMode('login');
-                setError('');
-                setFields({});
-              }}
+              aria-pressed={!isRegistration}
+              disabled={submission.isSubmitting}
+              onClick={() => handleModeChange('login')}
             >
               Вход
             </button>
+
             <button
               type="button"
-              aria-pressed={mode === 'register'}
-              disabled={busy}
-              onClick={() => {
-                setMode('register');
-                setError('');
-                setFields({});
-              }}
+              aria-pressed={isRegistration}
+              disabled={submission.isSubmitting}
+              onClick={() => handleModeChange('register')}
             >
               Регистрация
             </button>
           </div>
-          {notice && !error && (
+          {notice && !submission.errorMessage && (
             <p className="notice" role="status">
               {notice}
             </p>
           )}
-          <form onSubmit={submit}>
+          <form onSubmit={handleSubmit}>
             <Field
               id="email"
               label="Email"
               type="email"
               autoComplete="email"
               placeholder="you@company.ru"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              value={credentials.email}
+              onChange={(event) => handleFieldChange('email', event.target.value)}
               required
               maxLength={254}
-              error={fields.email}
-              disabled={busy}
+              error={submission.fieldErrors.email}
+              disabled={submission.isSubmitting}
             />
             <div className="password-field">
               <Field
                 id="password"
                 label="Пароль"
                 type={showPassword ? 'text' : 'password'}
-                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                autoComplete={!isRegistration ? 'current-password' : 'new-password'}
                 placeholder="Не менее 8 символов"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                value={credentials.password}
+                onChange={(event) => handleFieldChange('password', event.target.value)}
                 required
                 minLength={8}
                 maxLength={128}
-                error={fields.password}
-                hint={mode === 'register' ? 'От 8 до 128 символов.' : undefined}
-                disabled={busy}
+                error={submission.fieldErrors.password}
+                hint={isRegistration ? 'От 8 до 128 символов.' : undefined}
+                disabled={submission.isSubmitting}
               />
               <button
                 type="button"
@@ -159,14 +122,14 @@ export function AuthPage({ onLogin, notice }: { onLogin: (user: User) => void; n
                 <Icon name="eye" size={18} />
               </button>
             </div>
-            {error && (
+            {submission.errorMessage && (
               <p className="error-banner" role="alert">
-                {error}
+                {submission.errorMessage}
               </p>
             )}
-            <button className="button primary auth-submit" disabled={busy}>
-              {busy ? 'Подождите…' : mode === 'login' ? 'Войти в аккаунт' : 'Создать аккаунт'}
-              {!busy && <Icon name="arrow" size={18} />}
+            <button className="button primary auth-submit" disabled={submission.isSubmitting}>
+              {submission.isSubmitting ? 'Подождите…' : submitLabel}
+              {!submission.isSubmitting && <Icon name="arrow" size={18} />}
             </button>
           </form>
           <div className="auth-footnote">

@@ -5,8 +5,13 @@ export const credentialsSchema = z.object({
   password: z.string().min(8, 'Минимум 8 символов.').max(128, 'Максимум 128 символов.'),
 });
 
-const requiredText = (max: number) =>
-  z.string().trim().min(1, 'Обязательное поле.').max(max, `Максимум ${max} символов.`);
+function requiredText(maxLength: number) {
+  return z
+    .string()
+    .trim()
+    .min(1, 'Обязательное поле.')
+    .max(maxLength, `Максимум ${maxLength} символов.`);
+}
 
 export const employeeSchema = z.object({
   fullName: requiredText(150),

@@ -5,6 +5,7 @@ type Props = InputHTMLAttributes<HTMLInputElement> & {
   error?: string;
   hint?: string;
 };
+
 export function Field({ label, error, hint, id, ...props }: Props) {
   return (
     <div className="field">
